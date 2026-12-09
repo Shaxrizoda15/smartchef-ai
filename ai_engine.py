@@ -1,6 +1,8 @@
 import os
+import re
 import json
 import time
+import streamlit as st
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -10,16 +12,25 @@ load_dotenv()
 
 def get_client():
     api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key and "GEMINI_API_KEY" in st.secrets:
+        api_key = st.secrets["GEMINI_API_KEY"]
     if not api_key or api_key == "SIZNING_API_KALITINGIZ":
         raise ValueError("Iltimos, .env fayliga (yoki Streamlit Secrets ga) haqiqiy GEMINI_API_KEY ni kiriting!")
     return genai.Client(api_key=api_key)
 
+def _clean_and_parse_json(raw_text: str) -> dict:
+    """Model javobidan ortiqcha markdown belgilarini tozalab, xavfsiz JSON o'qiydi."""
+    if not raw_text:
+        raise ValueError("Model bo'sh javob qaytardi.")
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.MULTILINE).strip()
+    return json.loads(cleaned)
+
 def _call_gemini_json(contents: list, temperature: float = 0.25) -> dict:
     client = get_client()
+    # Eng barqaror va tezkor modellar ketma-ketligi
     models_to_try = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
         "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
         "gemini-2.0-flash"
     ]
     last_error = None
@@ -35,7 +46,7 @@ def _call_gemini_json(contents: list, temperature: float = 0.25) -> dict:
                         temperature=temperature
                     )
                 )
-                return json.loads(response.text)
+                return _clean_and_parse_json(response.text)
             except Exception as e:
                 last_error = e
                 err_str = str(e)
@@ -57,15 +68,16 @@ def analyze_fridge(
         processed_image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
 
     prompt = f"""
-Sen halol, o'ta aniqlik bilan ishlaydigan oziq-ovqat texnologi va professional bosh oshpazsan.
+Sen halol, o'ta aniqlik bilan ishlaydigan oziq-ovqat texnologi va o'zbek oshxonasi bosh oshpazisan.
 Foydalanuvchi yuborgan muzlatkich rasmi va/yoki matnli ro'yxatni FAQAT HAQIQIY VIZUAL FAKTLAR asosida tahlil qil.
 
 QAT'IY HALOLLIK VA MOSLASHUV QOIDALARI:
 1. Rasmda YO'Q narsani yoki TO'G'RI turgan narsani xato deb yozish QAT'IY TAQIQLANADI!
    - Agar qozon yoki konteynerning qopqog'i (hatto shaffof shisha qopqoq bo'lsa ham) ustida turgan bo'lsa, "qopqog'ini yoping" deb YOZMA!
-   - Faqat haqiqatan ochiq qolgan idish, paketda siqilib/terlab turgan sabzavot, muzlatkichda turmasligi kerak bo'lgan mahsulot (pomidor, banan, kartoshka, non), tartibsiz ustma-ust bosilgan narsalar kabi REAL kamchiliklarni ko'rsat.
-2. Oila tarkibini ({family_profile}) hisobga ol: agar bolalar yoki keksalar bo'lsa, achchiq va o'ta og'ir hazm bo'ladigan retseptlar o'rniga ularga ham mos, yumshoq va foydali taomlar taklif qil.
+   - Faqat haqiqatan ochiq qolgan idish, paketda terlab turgan sabzavot, muzlatkichda turmasligi kerak bo'lgan mahsulot (pomidor, banan, kartoshka, non) kabi REAL kamchiliklarni ko'rsat.
+2. Oila tarkibini ({family_profile}) hisobga ol: agar bolalar yoki keksalar bo'lsa, o'ta achchiq va og'ir hazm bo'ladigan ovqatlar o'rniga ularga ham mos, yumshoq va foydali o'zbekona taomlar taklif qil.
 3. Agar rasm umuman yuklanmagan bo'lsa, "saqlash_xatolari" bo'sh ro'yxat `[]` bo'lsin.
+4. Kamida 3 ta bir-biridan farqli (masalan: tez tayyorlanadigan nonushta, quyuq milliy taom va suyuq sho'rva/parhez taom) tavsiya ber.
 
 Qo'shimcha ma'lumotlar:
 - Matnli mahsulotlar: {text_items if text_items else "Kiritilmagan"}
@@ -79,7 +91,7 @@ Javobni FAQAT quyidagi aniq JSON strukturasida qaytar:
   ],
   "saqlash_xatolari": [
     {{
-      "mahsulot": "Haqiqatan noto'g'ri saqlanayotgan mahsulot nomi va aniq joyi",
+      "mahsulot": "Haqiqatan noto'g'ri saqlanayotgan mahsulot nomi",
       "muammo": "Rasmda ko'rinib turgan real kamchilik",
       "togri_usul": "Qanday saqlansa uzoqroq muddatga yetadi"
     }}
@@ -108,6 +120,7 @@ Javobni FAQAT quyidagi aniq JSON strukturasida qaytar:
         contents.append(processed_image)
     return _call_gemini_json(contents, temperature=0.1)
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def generate_custom_recipe(dish_name: str, family_profile: str, available_items: str = "", diet_notes: str = "") -> dict:
     prompt = f"""
 Sen tajribali o'zbek va jahon oshxonasi bosh oshpazisan.
@@ -134,10 +147,11 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
 """
     return _call_gemini_json([prompt], temperature=0.25)
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def generate_weekly_budget_plan(
     family_profile: str,
     weekly_budget: int,
-    tier: str = "O'rta (Muvozanatli)",
+    tier: str = "O'rta (Klassik)",
     health_focus: bool = True,
     pantry_items: str = "",
     diet_notes: str = ""
@@ -156,7 +170,13 @@ def generate_weekly_budget_plan(
 
     prompt = f"""
 Sen professional diyetolog, oila byudjeti mutaxassisi va o'zbek oshxonasi bosh oshpazisan.
-O'zbekistonning 2026-yilgi real bozor narxlarini hisobga olib, quyidagi parametrlar asosida 7 kunlik menyu va bozorlik ro'yxatini tuz:
+O'zbekistonning 2026-yilgi REAL bozor narxlarini mo'ljal qilib ol:
+- Mol go'shti: ~95 000 - 110 000 so'm/kg; Tovuq go'shti: ~38 000 - 45 000 so'm/kg
+- Guruch: ~18 000 - 25 000 so'm/kg; Mosh/Grechka/Makaron: ~12 000 - 16 000 so'm/kg
+- Kartoshka: ~6 000 - 8 000 so'm/kg; Piyoz: ~4 000 - 5 000 so'm/kg; Sabzi: ~5 000 - 7 000 so'm/kg
+- Tuxum (10 dona): ~15 000 - 18 000 so'm; Sut (1 litr): ~11 000 - 13 000 so'm; O'simlik yog'i (1 litr): ~18 000 - 22 000 so'm
+
+O'zbekiston sharoitidagi oddiy va milliy taomlar (mastava, moshkichiri, dimlama, qaynatma sho'rva, grechka palov, qovoq/kartoshka somsa, shirguruch, tuxumli nonushta) asosida 7 kunlik menyu va bozorlik ro'yxatini tuz (avokado, losos kabi qimmat xorijiy mahsulotlarni faqat Shohona darajada ishlat):
 - Oila tarkibi: {family_profile}
 - Tanlangan ovqatlanish darajasi (tabaqasi): {tier}
 - Mo'ljallangan haftalik byudjet: {weekly_budget:,} so'm
@@ -187,6 +207,7 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
 """
     return _call_gemini_json([prompt], temperature=0.25)
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def generate_weight_loss_plan(
     current_weight: float,
     target_weight: float,
@@ -198,7 +219,7 @@ def generate_weight_loss_plan(
 ) -> dict:
     prompt = f"""
 Sen malakali klinik diyetolog va endokrinolog maslahatchisisan.
-Foydalanuvchi qiynalmasdan, och qolmasdan va o'zimizning oddiy o'zbekona mahsulotlardan foydalanib sog'lom ozmoqchi.
+Foydalanuvchi qiynalmasdan, och qolmasdan va o'zimizning oddiy o'zbekona mahsulotlardan (qaynatilgan tuxum, tvorog, qatiq, grechka, tovuq ko'kragi, sabzavotli salatlar, mosh, olma) foydalanib sog'lom ozmoqchi.
 
 Foydalanuvchi ma'lumotlari:
 - Jinsi: {gender}
@@ -267,6 +288,7 @@ def analyze_receipt(image: Image.Image = None, manual_text: str = "") -> dict:
     prompt = f"""
 Sen moliyaviy tahlilchi va OCR (chek o'quvchi) mutaxassisisiz.
 Yuklangan do'kon/bozor cheki rasmi va/yoki yozilgan xaridlar matnidan barcha xarid qilingan mahsulotlarni ajratib ol.
+Summa faqat butun son (so'mda, masalan: 25000) ko'rinishida bo'lsin.
 
 Qo'shimcha matnli xaridlar: {manual_text if manual_text else "Kiritilmagan"}
 
