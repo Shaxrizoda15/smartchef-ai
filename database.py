@@ -5,8 +5,13 @@ from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "smartchef_v2.db")
 
+def _get_conn():
+    conn = sqlite3.connect(DB_PATH, timeout=15.0, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
+
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     c.execute("""
         CREATE TABLE IF NOT EXISTS expenses (
@@ -40,7 +45,7 @@ def init_db():
 
 def save_state(user_id: str, key: str, data):
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     c.execute(
@@ -52,7 +57,7 @@ def save_state(user_id: str, key: str, data):
 
 def load_state(user_id: str, key: str):
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     c.execute("SELECT value_json FROM app_state WHERE user_id = ? AND key = ?", (user_id, key))
     row = c.fetchone()
@@ -66,7 +71,7 @@ def load_state(user_id: str, key: str):
 
 def add_expense_items(user_id: str, items: list[dict]):
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     for item in items:
@@ -79,7 +84,7 @@ def add_expense_items(user_id: str, items: list[dict]):
 
 def get_all_expenses(user_id: str) -> list[tuple]:
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     c.execute("SELECT id, sana, mahsulot, toifa, summa FROM expenses WHERE user_id = ? ORDER BY id DESC", (user_id,))
     rows = c.fetchall()
@@ -88,7 +93,7 @@ def get_all_expenses(user_id: str) -> list[tuple]:
 
 def clear_expenses(user_id: str):
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     c.execute("DELETE FROM expenses WHERE user_id = ?", (user_id,))
     conn.commit()
@@ -96,7 +101,7 @@ def clear_expenses(user_id: str):
 
 def add_weight_log(user_id: str, weight: float):
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     today_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     c.execute("INSERT INTO weight_logs (user_id, sana, vazn) VALUES (?, ?, ?)", (user_id, today_str, float(weight)))
@@ -105,7 +110,7 @@ def add_weight_log(user_id: str, weight: float):
 
 def get_weight_logs(user_id: str) -> list[tuple]:
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _get_conn()
     c = conn.cursor()
     c.execute("SELECT sana, vazn FROM weight_logs WHERE user_id = ? ORDER BY id ASC", (user_id,))
     rows = c.fetchall()

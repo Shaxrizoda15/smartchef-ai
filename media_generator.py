@@ -5,7 +5,6 @@ import textwrap
 import subprocess
 import tempfile
 import io
-import math
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 import imageio_ffmpeg
@@ -34,7 +33,6 @@ def _clean_text_for_uzbek_tts(text: str) -> str:
 
     text = re.sub(r'(\d+)\s*-\s*qadam\s*[:.]?', replace_step_num, text, flags=re.IGNORECASE)
 
-    # Boshqa tartib sonlarni ham to'g'rilash (masalan: 2-bosqich -> Ikkinchi bosqich)
     def replace_ordinal(match):
         num = int(match.group(1))
         suffix = match.group(2)
@@ -95,9 +93,7 @@ def _get_font(size: int, bold: bool = False):
         return ImageFont.load_default()
 
 def _generate_cooking_step_image(dish_name: str, step_text: str, step_num: int) -> Image.Image | None:
-    """
-    Gemini Image Generation orqali tayyorlanish jarayonining haqiqiy oshxona rasmini yaratadi.
-    """
+    """Gemini Image Generation orqali tayyorlanish jarayonining oshxona rasmini yaratadi."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         return None
@@ -108,8 +104,7 @@ def _generate_cooking_step_image(dish_name: str, step_text: str, step_num: int) 
         f"Warm appetizing kitchen lighting, fresh ingredients, steam, wooden table, professional food photography, no text."
     )
 
-    # 1-usul: Gemini Flash Image modeli
-    for img_model in ["gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"]:
+    for img_model in ["gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-image"]:
         try:
             resp = client.models.generate_content(
                 model=img_model,
@@ -124,31 +119,10 @@ def _generate_cooking_step_image(dish_name: str, step_text: str, step_num: int) 
         except Exception:
             continue
 
-    # 2-usul: Imagen 3 modeli
-    try:
-        result = client.models.generate_images(
-            model="imagen-3.0-generate-002",
-            prompt=prompt,
-            config=types.GenerateImagesConfig(
-                number_of_images=1,
-                output_mime_type="image/jpeg",
-                aspect_ratio="16:9",
-            )
-        )
-        if result.generated_images:
-            img_bytes = result.generated_images[0].image.image_bytes
-            return Image.open(io.BytesIO(img_bytes)).convert("RGB")
-    except Exception:
-        pass
-
     return None
 
 def _draw_visual_cooking_scene(W: int, H: int, step_num: int, step_text: str) -> Image.Image:
-    """
-    Agar AI rasm generatsiyasi cheklangan bo'lsa, bosqich mazmuniga mos
-    vizual oshxona sahnasini (qozon, olov, sabzavotlar, lagan) chizib beradi.
-    """
-    # Issiq oshxona foni (gradient)
+    """Bosqich mazmuniga mos vizual oshxona sahnasini chizib beradi."""
     img = Image.new("RGB", (W, H), (38, 28, 22))
     draw = ImageDraw.Draw(img)
     for y in range(H):
@@ -160,41 +134,31 @@ def _draw_visual_cooking_scene(W: int, H: int, step_num: int, step_text: str) ->
     cx, cy = W // 2, H // 2 - 45
     txt_lower = step_text.lower()
 
-    # Stol yuzasi
     draw.ellipse([cx - 340, cy + 40, cx + 340, cy + 190], fill=(139, 90, 43), outline=(101, 67, 33), width=6)
 
     if any(k in txt_lower for k in ["to'g'ra", "maydala", "arch", "yuv", "sabzi", "piyoz", "kartoshka"]):
-        # Taxtakach va sabzavotlar sahnasi
         draw.rounded_rectangle([cx - 210, cy - 30, cx + 210, cy + 120], radius=20, fill=(210, 166, 121), outline=(160, 110, 60), width=5)
-        # Sabzi bo'laklari
         for dx, dy in [(-110, 20), (-60, 45), (-10, 25), (40, 50)]:
             draw.ellipse([cx + dx, cy + dy, cx + dx + 36, cy + dy + 28], fill=(230, 126, 34))
-        # Ko'katlar
         for dx, dy in [(90, 15), (120, 40), (105, 65)]:
             draw.ellipse([cx + dx, cy + dy, cx + dx + 28, cy + dy + 22], fill=(46, 204, 113))
-        # Pichoq
         draw.polygon([(cx - 140, cy - 10), (cx + 70, cy - 10), (cx + 50, cy + 15), (cx - 140, cy + 15)], fill=(220, 225, 230))
         draw.rectangle([cx - 200, cy - 12, cx - 140, cy + 17], fill=(44, 62, 80))
 
     elif any(k in txt_lower for k in ["qovur", "qozon", "tova", "yog'", "olov", "qayna", "dimla", "pishir"]):
-        # Qozon va olov sahnasi
         draw.chord([cx - 180, cy - 60, cx + 180, cy + 130], start=0, end=180, fill=(44, 62, 80), outline=(28, 40, 51), width=6)
         draw.ellipse([cx - 180, cy - 15, cx + 180, cy + 45], fill=(211, 84, 0))
-        # Olov tillari
         for fx in range(cx - 100, cx + 101, 50):
             draw.polygon([(fx - 15, cy + 155), (fx, cy + 120), (fx + 15, cy + 155)], fill=(241, 196, 15))
-        # Bug' chiziqlari
         for sx in [cx - 60, cx, cx + 60]:
             draw.arc([sx - 15, cy - 110, sx + 15, cy - 30], start=90, end=270, fill=(236, 240, 241), width=4)
 
     else:
-        # Tayyor taom laganda sahnasi
         draw.ellipse([cx - 200, cy - 10, cx + 200, cy + 120], fill=(236, 240, 241), outline=(189, 195, 199), width=6)
         draw.ellipse([cx - 150, cy + 5, cx + 150, cy + 100], fill=(230, 126, 34))
         for gx, gy in [(-50, 35), (0, 25), (55, 40), (-20, 60), (30, 55)]:
             draw.ellipse([cx + gx, cy + gy, cx + gx + 24, cy + gy + 16], fill=(39, 174, 96))
 
-    # Katta bosqich nishoni
     badge_font = _get_font(26, bold=True)
     draw.rounded_rectangle([cx - 110, 100, cx + 110, 148], radius=20, fill=(30, 132, 73))
     draw.text((cx - 72, 110), f"{step_num}-BOSQICH", fill=(255, 255, 255), font=badge_font)
@@ -202,9 +166,7 @@ def _draw_visual_cooking_scene(W: int, H: int, step_num: int, step_text: str) ->
     return img
 
 def _create_cooking_frame(dish_name: str, step_num: int, total_steps: int, step_text: str, out_img_path: str):
-    """
-    Tayyorlanish jarayoni rasmi + subtitr panelini birlashtirib HD kadr (1280x720) yaratadi.
-    """
+    """Tayyorlanish jarayoni rasmi + subtitr panelini birlashtirib HD kadr (1280x720) yaratadi."""
     W, H = 1280, 720
     bg_img = _generate_cooking_step_image(dish_name, step_text, step_num)
 
@@ -216,9 +178,7 @@ def _create_cooking_frame(dish_name: str, step_num: int, total_steps: int, step_
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ov_draw = ImageDraw.Draw(overlay)
 
-    # Yuqori sarlavha paneli
     ov_draw.rectangle([0, 0, W, 76], fill=(20, 90, 50, 225))
-    # Pastki subtitr paneli
     ov_draw.rectangle([0, H - 185, W, H], fill=(15, 20, 18, 230))
 
     img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
@@ -237,13 +197,10 @@ def _create_cooking_frame(dish_name: str, step_num: int, total_steps: int, step_
         draw.text((40, y_text), line, fill=(255, 255, 255), font=sub_font)
         y_text += 39
 
-    img.save(out_img_path, quality=95)
+    img.save(out_img_path, quality=92)
 
 def generate_recipe_video(dish_name: str, steps: list[str], output_video_path: str) -> str:
-    """
-    Har bir bosqich uchun tayyorlash jarayoni tasviri + 'Birinchi qadam...' deb o'qiydigan
-    ravon o'zbekcha ovoz yaratib, jonli video-retsept (.mp4) yig'adi.
-    """
+    """Tezkor va yengil rejimda subtitrli va ovozli video-retsept (.mp4) yig'adi."""
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     temp_dir = tempfile.mkdtemp(prefix="smartchef_vid_")
     segment_files = []
@@ -257,15 +214,19 @@ def generate_recipe_video(dish_name: str, steps: list[str], output_video_path: s
         _create_cooking_frame(dish_name, idx, total, step, img_path)
         generate_uzbek_audio(step, aud_path)
 
+        # Tezkor kodlash (ultrafast preset — bulut serverida 10x tez ishlaydi)
         cmd = [
             ffmpeg_exe, "-y",
             "-loop", "1",
+            "-framerate", "2",
             "-i", img_path,
             "-i", aud_path,
-            "-vf", "scale=1360:765,zoompan=z='min(zoom+0.0005,1.06)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720",
+            "-vf", "scale=1280:720",
             "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-tune", "stillimage",
             "-c:a", "aac",
-            "-b:a", "160k",
+            "-b:a", "128k",
             "-pix_fmt", "yuv420p",
             "-shortest",
             seg_path
