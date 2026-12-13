@@ -16,6 +16,12 @@ from ai_engine import (
 from media_generator import generate_uzbek_audio, generate_recipe_video
 from database import (
     init_db,
+    register_user,
+    login_user,
+    add_family_member,
+    get_family_members,
+    delete_family_member,
+    get_family_accounts,
     save_state,
     load_state,
     add_expense_items,
@@ -47,12 +53,10 @@ st.markdown("""
         font-family: 'Plus Jakarta Sans', sans-serif;
     }
 
-    /* Asosiy sahifa foni */
     .stApp {
         background-color: #F4F7F5;
     }
 
-    /* Yuqori Hero Banner */
     .hero-banner {
         background: linear-gradient(135deg, #145A32 0%, #1E8449 55%, #27AE60 100%);
         padding: 24px 28px;
@@ -74,7 +78,6 @@ st.markdown("""
         margin-bottom: 0;
     }
 
-    /* Kartochka konteynerlari */
     div[data-testid="stVerticalBlockBorderWrapper"] {
         background-color: #FFFFFF;
         border-radius: 16px !important;
@@ -83,7 +86,6 @@ st.markdown("""
         padding: 8px;
     }
 
-    /* Barcha tugmalarni bir xil zamonaviy shaklga keltirish */
     .stButton > button, .stDownloadButton > button, .stLinkButton > a {
         border-radius: 12px !important;
         font-weight: 600 !important;
@@ -110,9 +112,8 @@ st.markdown("""
         background-color: #D6EDE0 !important;
     }
 
-    /* Tablar (Bo'limlar) dizayni */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
+        gap: 6px;
         background-color: #FFFFFF;
         padding: 6px;
         border-radius: 14px;
@@ -121,7 +122,7 @@ st.markdown("""
     }
     .stTabs [data-baseweb="tab"] {
         border-radius: 10px;
-        padding: 10px 16px;
+        padding: 10px 14px;
         font-weight: 600;
         color: #4A5568;
     }
@@ -130,7 +131,6 @@ st.markdown("""
         color: #FFFFFF !important;
     }
 
-    /* Metric kartochkalari */
     div[data-testid="stMetric"] {
         background-color: #FFFFFF;
         border: 1px solid #E2ECE6;
@@ -139,13 +139,11 @@ st.markdown("""
         box-shadow: 0 2px 8px rgba(0,0,0,0.02);
     }
 
-    /* Ogohlantirish va holat qutilari */
     .alert-box {background-color: #FDEDEC; border-left: 5px solid #E74C3C; padding: 12px 14px; border-radius: 10px; margin-bottom: 10px; color: #78281F;}
     .warn-box {background-color: #FEF9E7; border-left: 5px solid #F1C40F; padding: 12px 14px; border-radius: 10px; margin-bottom: 10px; color: #7D6608;}
     .ok-box {background-color: #EAFAF1; border-left: 5px solid #2ECC71; padding: 12px 14px; border-radius: 10px; margin-bottom: 10px; color: #145A32;}
     .diet-card {background-color: #F8FBF9; border: 1px solid #D4EFDF; padding: 14px 16px; border-radius: 12px; margin-bottom: 12px;}
 
-    /* Yon panel (Sidebar) */
     section[data-testid="stSidebar"] {
         background-color: #FFFFFF;
         border-right: 1px solid #E2ECE6;
@@ -154,7 +152,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 def render_kitchen_timer():
-    """Oshxonada ovqat pishayotganda ovozli signal beruvchi jonli taymer."""
     timer_html = """
     <div style="background:linear-gradient(135deg, #EAFAF1, #D4EFDF); border:1px solid #A9DFBF; border-radius:14px; padding:12px; text-align:center; font-family:sans-serif;">
         <div style="font-weight:700; color:#145A32; font-size:0.95rem; margin-bottom:8px;">⏱ Aqlli Oshxona Taymeri</div>
@@ -220,81 +217,143 @@ th {{ background-color: #EAFAF1; color: #145A32; }}
 </style></head>
 <body><h1>🥗 {title}</h1>{body_html}<p style="color:#777;font-size:12px;margin-top:24px;">SmartChef & Budget AI platformasida tayyorlandi.</p></body></html>"""
 
+# ==================== KIRISH VA RO'YXATDAN O'TISH (AUTH GATE) ====================
+if "auth_user" not in st.session_state:
+    st.session_state["auth_user"] = None
+
+if st.session_state["auth_user"] is None:
+    st.markdown("""
+    <div class="hero-banner">
+        <div class="hero-title">🥗 SmartChef & Budget AI</div>
+        <p class="hero-sub">Oilaviy aqlli oshxona, byudjet nazorati, audio/video retseptlar va sog'lom ozish ekotizimi</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    _, auth_col, _ = st.columns([1, 1.4, 1])
+    with auth_col:
+        with st.container(border=True):
+            st.markdown("### 🔐 Tizimga kirish yoki Ro'yxatdan o'tish")
+            st.caption("Har bir oila o'z shaxsiy bazasiga ega. Oila a'zolaringizni taklif qilib birgalikda boshqaring!")
+
+            auth_tab1, auth_tab2 = st.tabs(["🔑 Kirish", "📝 Yangi Ro'yxatdan O'tish"])
+
+            with auth_tab1:
+                with st.form("login_form"):
+                    l_user = st.text_input("Login (foydalanuvchi nomi)", placeholder="Masalan: shaxrizoda")
+                    l_pass = st.text_input("Parol", type="password", placeholder="••••••")
+                    submitted_login = st.form_submit_button("🚀 Kabinetga Kirish", type="primary", use_container_width=True)
+                    if submitted_login:
+                        ok, msg, u_info = login_user(l_user, l_pass)
+                        if ok:
+                            st.session_state["auth_user"] = u_info
+                            st.success(msg)
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+            with auth_tab2:
+                with st.form("register_form"):
+                    r_name = st.text_input("Ismingiz", placeholder="Masalan: Shaxrizoda")
+                    r_user = st.text_input("Login yarating (kamida 3 ta harf)", placeholder="Masalan: shaxrizoda15")
+                    r_pass = st.text_input("Parol yarating (kamida 4 ta belgi)", type="password", placeholder="••••••")
+                    r_join = st.text_input(
+                        "Mavjud oilaga qo'shilish kodi (ixtiyoriy)",
+                        placeholder="Yangi oila ochmoqchi bo'lsangiz, bo'sh qoldiring (masalan: OILA-4821)"
+                    )
+                    submitted_reg = st.form_submit_button("✨ Ro'yxatdan O'tish va Oila Ochish", type="primary", use_container_width=True)
+                    if submitted_reg:
+                        ok, msg, u_info = register_user(r_user, r_name, r_pass, r_join)
+                        if ok:
+                            st.session_state["auth_user"] = u_info
+                            st.success(f"{msg} Sizning oila kodingiz: {u_info['family_code']}")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+    st.stop()
+
+# ==================== TIZIMGA KIRGAN FOYDALANUVCHI PROFILI ====================
+current_user = st.session_state["auth_user"]
+family_code = current_user["family_code"]
+username = current_user["username"]
+
+# Oila a'zolarini bazadan o'qish
+members_rows = get_family_members(family_code)
+total_people = max(len(members_rows), 1)
+
+if members_rows:
+    member_descriptions = []
+    member_diets = []
+    for _, m_name, m_age, m_cat, m_diet in members_rows:
+        member_descriptions.append(f"{m_name} ({m_age} yosh, {m_cat})")
+        if m_diet:
+            member_diets.append(f"{m_name}: {m_diet}")
+    family_profile = f"{len(members_rows)} kishi — " + ", ".join(member_descriptions)
+    members_diet_summary = "; ".join(member_diets)
+else:
+    family_profile = "1 nafar katta"
+    members_diet_summary = ""
+
 # ==================== YON PANEL (SIDEBAR) ====================
 with st.sidebar:
-    st.markdown("### 🔐 Shaxsiy Oila Kabineti")
-    user_id = st.text_input(
-        "Maxfiy Oila kodi (parol kabi):",
-        value="Oila_2026",
-        type="password",
-        help="Har bir oila o'z maxfiy kodini yozsa, ma'lumotlari alohida saqlanadi va boshqalarga ko'rinmaydi."
-    ).strip() or "Oila_2026"
-    st.caption("🔒 Kod yashirilgan (faqat sizning bazangiz ochiladi)")
+    with st.container(border=True):
+        st.markdown(f"### 👤 {current_user['full_name']}")
+        st.caption(f"Lavozim: **{current_user['role']}**")
+        st.code(f"Oila kodi: {family_code}", language=None)
+        if st.button("🚪 Tizimdan chiqish", use_container_width=True):
+            st.session_state["auth_user"] = None
+            st.session_state["active_family"] = None
+            st.rerun()
 
-    st.divider()
-    st.markdown("### 👨‍👩‍👧‍👦 Oila Tarkibi va Byudjet")
-    sc1, sc2, sc3 = st.columns(3)
-    with sc1:
-        adults_count = st.number_input("Kattalar", min_value=1, max_value=30, value=2)
-    with sc2:
-        kids_count = st.number_input("Bolalar", min_value=0, max_value=20, value=2)
-    with sc3:
-        seniors_count = st.number_input("Keksalar", min_value=0, max_value=10, value=0)
-
-    total_people = adults_count + kids_count + seniors_count
-    family_profile = f"{adults_count} nafar katta"
-    if kids_count > 0:
-        family_profile += f", {kids_count} nafar yosh bola"
-    if seniors_count > 0:
-        family_profile += f", {seniors_count} nafar keksa"
-
+    st.markdown("### 💰 Oila Byudjeti va Parhez")
     weekly_budget = st.number_input("Haftalik byudjet (so'm)", min_value=50000, max_value=20000000, value=500000, step=50000)
 
     diet_tags = st.multiselect(
-        "Parhez / Allergiya filtrlari:",
+        "Umumiy parhez filtrlari:",
         ["Shakar mumkin emas (Diabet)", "Kam tuzli (Qon bosimi)", "Yog'siz / Parhez", "Sut mahsulotisiz", "Yong'oq allergiyasi"],
         placeholder="Cheklovlarni tanlang..."
     )
-    extra_diet = st.text_input("Qo'shimcha izoh:", placeholder="Masalan: achchiq bo'lmasin...")
-    diet_notes = ", ".join(diet_tags + ([extra_diet] if extra_diet.strip() else []))
+    combined_diets = ([members_diet_summary] if members_diet_summary else []) + diet_tags
+    diet_notes = ", ".join(combined_diets)
 
     st.divider()
     render_kitchen_timer()
     st.caption("♿ Inklyuziv rejim: Matnli yo'riqnoma, subtitrli video va o'zbekcha audio gid.")
 
-# Tanlangan user_id bo'yicha ma'lumotlarni bazadan yuklash
-if st.session_state.get("active_user") != user_id:
-    st.session_state["active_user"] = user_id
+# Tanlangan family_code bo'yicha ma'lumotlarni bazadan yuklash
+if st.session_state.get("active_family") != family_code:
+    st.session_state["active_family"] = family_code
     for state_key in ["fridge_result", "custom_recipe", "budget_plan", "weight_loss_plan"]:
-        st.session_state[state_key] = load_state(user_id, state_key)
+        st.session_state[state_key] = load_state(family_code, state_key)
 
 # ==================== YUQORI HERO BANNER & KPI PANEL ====================
-st.markdown("""
+st.markdown(f"""
 <div class="hero-banner">
     <div class="hero-title">🥗 SmartChef & Budget AI</div>
-    <p class="hero-sub">Aqlli muzlatkich auditi, audio/video retseptlar, tabaqalashgan menyu va sog'lom ozish yordamchisi</p>
+    <p class="hero-sub">Xush kelibsiz, {current_user['full_name']}! Oila kodi: <b>{family_code}</b> — Aqlli muzlatkich, byudjet va sog'lom ovqatlanish tizimi</p>
 </div>
 """, unsafe_allow_html=True)
 
 fridge_count = len(st.session_state["fridge_result"].get("topilgan_mahsulotlar", [])) if st.session_state.get("fridge_result") else 0
-all_exp = get_all_expenses(user_id)
+all_exp = get_all_expenses(family_code)
 total_spent = sum(row[4] for row in all_exp) if all_exp else 0
 
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 kpi1.metric("👨‍👩‍👧‍👦 Oila a'zolari", f"{total_people} kishi")
 kpi2.metric("💰 Haftalik byudjet", f"{weekly_budget:,.0f} so'm")
 kpi3.metric("❄️ Muzlatkich zaxirasi", f"{fridge_count} xil mahsulot")
-kpi4.metric("🧾 Qayd etilgan xarajat", f"{total_spent:,.0f} so'm")
+kpi4.metric("🧾 Oila xarajati", f"{total_spent:,.0f} so'm")
 
 st.write("")
 
-# Ixcham, kesilib qolmaydigan 5 ta bo'lim
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+# 6 ta tartibli bo'lim (Oila boshqaruvi qo'shilgan holda)
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "❄️ Muzlatkich",
     "👨‍🍳 Retseptlar",
     "📅 Menyu & Bozorlik",
     "🏃 Ozish Ratsioni",
-    "🧾 Chek & Statistika"
+    "🧾 Chek & Statistika",
+    "👨‍👩‍👧‍👦 Oila Boshqaruvi"
 ])
 
 # ==================== 1-TAB: MUZLATKICH AUDITI ====================
@@ -326,7 +385,7 @@ with tab1:
                 height=175,
                 placeholder="Masalan: 3 ta tuxum, pomidor, bodring, ochilgan sut, tovuq filesi, kartoshka, ko'kat..."
             )
-            st.caption("💡 Maslahat: Rasm va matnni birga kiritsangiz, AI ikkalasini birlashtirib tahlil qiladi.")
+            st.caption(f"👨‍👩‍👧‍👦 AI hozir sizning oilangiz ({total_people} kishi) tarkibiga moslab tahlil qiladi.")
 
     if st.button("🔍 Muzlatkichni Tahlil Qilish", type="primary", use_container_width=True):
         if uploaded_image is None and not text_items.strip():
@@ -341,9 +400,9 @@ with tab1:
                         family_profile=family_profile,
                         diet_notes=diet_notes
                     )
-                    st.write("🍳 Oila tarkibiga mos milliy va foydali retseptlar tuzilmoqda...")
+                    st.write("🍳 Oila a'zolaringiz yoshi va parheziga mos taomlar tuzilmoqda...")
                     st.session_state["fridge_result"] = res_data
-                    save_state(user_id, "fridge_result", res_data)
+                    save_state(family_code, "fridge_result", res_data)
                     status.update(label="✅ Tahlil muvaffaqiyatli yakunlandi!", state="complete", expanded=False)
                     st.rerun()
                 except Exception as e:
@@ -392,7 +451,7 @@ with tab1:
                 st.markdown('<div class="ok-box">✅ Mahsulotlar to\'g\'ri saqlanmoqda!</div>', unsafe_allow_html=True)
 
         with st.container(border=True):
-            st.markdown(f"#### 🍽️ Oilangiz ({family_profile}) uchun tavsiya etilgan taomlar")
+            st.markdown(f"#### 🍽️ Oilangiz ({total_people} kishi) uchun tavsiya etilgan taomlar")
             meals = res.get("tavsiya_taomlar", [])
             if meals:
                 meal_tabs = st.tabs([f"🍲 {m.get('taom_nomi')}" for m in meals])
@@ -414,7 +473,7 @@ with tab1:
                                 ]
                                 res["topilgan_mahsulotlar"] = updated_items
                                 st.session_state["fridge_result"] = res
-                                save_state(user_id, "fridge_result", res)
+                                save_state(family_code, "fridge_result", res)
                                 st.success("Ishlatilgan mahsulotlar muzlatkich ro'yxatidan olib tashlandi!")
                                 st.rerun()
 
@@ -429,13 +488,13 @@ with tab1:
                                 if st.button("🔊 O'zbekcha Audio Gid", key=f"aud_f_{idx}", use_container_width=True):
                                     with st.spinner("Ovoz yozilmoqda..."):
                                         full_text = f"{meal.get('taom_nomi')} tayyorlash usuli. " + " ".join(steps)
-                                        tmp_mp3 = os.path.join(tempfile.gettempdir(), f"fridge_meal_{user_id}_{idx}.mp3")
+                                        tmp_mp3 = os.path.join(tempfile.gettempdir(), f"fridge_meal_{family_code}_{idx}.mp3")
                                         generate_uzbek_audio(full_text, tmp_mp3)
                                         st.audio(tmp_mp3)
                             with b2:
                                 if st.button("🎬 Video-Retsept Yaratish", key=f"vid_f_{idx}", use_container_width=True):
                                     with st.spinner("Video-kartochkalar yig'ilmoqda..."):
-                                        tmp_mp4 = os.path.join(tempfile.gettempdir(), f"fridge_meal_{user_id}_{idx}.mp4")
+                                        tmp_mp4 = os.path.join(tempfile.gettempdir(), f"fridge_meal_{family_code}_{idx}.mp4")
                                         generate_recipe_video(meal.get("taom_nomi"), steps, tmp_mp4)
                                         st.video(tmp_mp4)
 
@@ -447,7 +506,7 @@ with tab2:
         with p_col1:
             desired_dish = st.text_input("Qaysi taomni tayyorlamoqchisiz?", placeholder="Masalan: Buxorocha osh, Mastava, Tovuq shashlik, Dimlama...")
         with p_col2:
-            custom_people = st.text_input("Kimlar uchun (kishi soni):", value=family_profile)
+            custom_people = st.text_input("Kimlar uchun:", value=f"{total_people} kishilik oila")
 
         if st.button("📋 Aniq Masalliqlar va Multimedia Retsept Tuzish", type="primary", use_container_width=True):
             if not desired_dish.strip():
@@ -460,19 +519,19 @@ with tab2:
                             known_items = ", ".join([x["nomi"] for x in st.session_state["fridge_result"].get("topilgan_mahsulotlar", [])])
                         crec_data = generate_custom_recipe(
                             dish_name=desired_dish,
-                            family_profile=custom_people,
+                            family_profile=f"{custom_people} ({family_profile})",
                             available_items=known_items,
                             diet_notes=diet_notes
                         )
                         st.session_state["custom_recipe"] = crec_data
-                        save_state(user_id, "custom_recipe", crec_data)
+                        save_state(family_code, "custom_recipe", crec_data)
                     except Exception as e:
                         st.error(f"Xatolik: {e}")
 
     if st.session_state.get("custom_recipe"):
         crec = st.session_state["custom_recipe"]
         with st.container(border=True):
-            st.markdown(f"### 🍲 {crec.get('taom_nomi')} — {crec.get('auditoriya', custom_people)}")
+            st.markdown(f"### 🍲 {crec.get('taom_nomi')} — {custom_people}")
             st.caption(f"⏱ Vaqt: {crec.get('tayyorlash_vaqti')} | 🔥 1 porsiya: {crec.get('umumiy_kaloriya_1_porsiya')}")
 
             rc1, rc2 = st.columns([1, 1.5], gap="medium")
@@ -505,20 +564,20 @@ with tab2:
                     if st.button("🔊 Audio Yo'riqnoma (MP3)", key="custom_audio_btn", use_container_width=True):
                         with st.spinner("O'zbekcha ovoz yaratilmoqda..."):
                             txt = f"{crec.get('taom_nomi')} retsepti. " + " ".join(c_steps)
-                            c_mp3 = os.path.join(tempfile.gettempdir(), f"custom_recipe_{user_id}.mp3")
+                            c_mp3 = os.path.join(tempfile.gettempdir(), f"custom_recipe_{family_code}.mp3")
                             generate_uzbek_audio(txt, c_mp3)
                             st.audio(c_mp3)
                 with ab2:
                     if st.button("🎬 Subtitrli Video Yaratish (MP4)", key="custom_video_btn", use_container_width=True):
                         with st.spinner("Video kartochkalar birlashtirilmoqda..."):
-                            c_mp4 = os.path.join(tempfile.gettempdir(), f"custom_recipe_{user_id}.mp4")
+                            c_mp4 = os.path.join(tempfile.gettempdir(), f"custom_recipe_{family_code}.mp4")
                             generate_recipe_video(crec.get("taom_nomi"), c_steps, c_mp4)
                             st.video(c_mp4)
 
 # ==================== 3-TAB: TABAQALASHGAN MENYU & BOZORLIK ====================
 with tab3:
     with st.container(border=True):
-        st.markdown(f"#### 📅 Oilangiz ({family_profile}) uchun haftalik taomnoma")
+        st.markdown(f"#### 📅 Oilangiz ({total_people} kishi) uchun haftalik taomnoma")
 
         t_col1, t_col2 = st.columns([2, 1])
         with t_col1:
@@ -562,7 +621,7 @@ with tab3:
                         diet_notes=diet_notes
                     )
                     st.session_state["budget_plan"] = bplan_data
-                    save_state(user_id, "budget_plan", bplan_data)
+                    save_state(family_code, "budget_plan", bplan_data)
                 except Exception as e:
                     st.error(f"Xatolik: {e}")
 
@@ -588,7 +647,7 @@ with tab3:
                 tg_shop_lines = [f"🛒 SmartChef Bozorlik ({tier_choice}):"]
                 for i, item in enumerate(bplan.get("bozorlik_royxati", [])):
                     line_txt = f"{item.get('mahsulot')} — {item.get('miqdori')} (~{item.get('taxminiy_narxi')})"
-                    st.checkbox(f"**{item.get('mahsulot')}** — {item.get('miqdori')} (~{item.get('taxminiy_narxi')})", key=f"shop_chk_{user_id}_{i}")
+                    st.checkbox(f"**{item.get('mahsulot')}** — {item.get('miqdori')} (~{item.get('taxminiy_narxi')})", key=f"shop_chk_{family_code}_{i}")
                     html_items += f"<li>{line_txt}</li>"
                     tg_shop_lines.append(f"• {line_txt}")
 
@@ -620,7 +679,7 @@ with tab3:
 # ==================== 4-TAB: QIYNALMAY OZISH RATSIONI ====================
 with tab4:
     with st.container(border=True):
-        st.markdown("#### 🏃‍♂️ Qiynalmay, och qolmasdan sog'lom ozish ratsioni")
+        st.markdown(f"#### 🏃‍♂️ {current_user['full_name']} uchun shaxsiy sog'lom ozish ratsioni")
         st.caption("Keskin ochlik va qimmat dorilarsiz, o'zimizning tabiiy mahsulotlar asosida tuzilgan shaxsiy taomnoma.")
 
         w_col1, w_col2, w_col3, w_col4 = st.columns(4)
@@ -658,20 +717,21 @@ with tab4:
                         diet_notes=diet_notes
                     )
                     st.session_state["weight_loss_plan"] = wplan_data
-                    save_state(user_id, "weight_loss_plan", wplan_data)
-                    add_weight_log(user_id, cur_weight)
+                    save_state(username, "weight_loss_plan", wplan_data)
+                    add_weight_log(username, cur_weight)
                 except Exception as e:
                     st.error(f"Xatolik: {e}")
 
-    if st.session_state.get("weight_loss_plan"):
-        wplan = st.session_state["weight_loss_plan"]
+    # Har bir foydalanuvchi o'z shaxsiy ozish rejasini ko'radi
+    user_wplan = st.session_state.get("weight_loss_plan") or load_state(username, "weight_loss_plan")
+    if user_wplan:
         st.write("")
-        st.info(f"📊 **Holat tahlili:** {wplan.get('tmi_holati')}")
+        st.info(f"📊 **Holat tahlili:** {user_wplan.get('tmi_holati')}")
 
         km1, km2, km3, km4, km5 = st.columns(5)
-        bju = wplan.get("bju_balansi", {})
-        km1.metric("🔥 Kunlik kaloriya", wplan.get("kunlik_kaloriya_meyori"))
-        km2.metric("💧 Suv me'yori", wplan.get("kunlik_suv_meyori"))
+        bju = user_wplan.get("bju_balansi", {})
+        km1.metric("🔥 Kunlik kaloriya", user_wplan.get("kunlik_kaloriya_meyori"))
+        km2.metric("💧 Suv me'yori", user_wplan.get("kunlik_suv_meyori"))
         km3.metric("🥩 Oqsil", bju.get("oqsil"))
         km4.metric("🥑 Yog'", bju.get("yog"))
         km5.metric("🌾 Uglevod", bju.get("uglevod"))
@@ -679,7 +739,7 @@ with tab4:
         with st.container(border=True):
             st.markdown("#### 🍽️ Kunlik 4 mahallik to'yimli ratsion")
             wl_html = ""
-            for meal in wplan.get("kunlik_ratsion", []):
+            for meal in user_wplan.get("kunlik_ratsion", []):
                 st.markdown(f"""
                 <div class="diet-card">
                     <strong>⏰ {meal.get('vaqt')} — {meal.get('taom_nomi')}</strong> ({meal.get('kaloriya')})<br>
@@ -690,28 +750,28 @@ with tab4:
                 wl_html += f"<p><b>{meal.get('vaqt')} — {meal.get('taom_nomi')} ({meal.get('kaloriya')})</b><br>{meal.get('tarkibi_va_miqdori')}</p>"
 
             st.markdown("#### 💡 Qiynalmay ozish sirlari")
-            for tip in wplan.get("qiynalmay_ozish_sirlari", []):
+            for tip in user_wplan.get("qiynalmay_ozish_sirlari", []):
                 st.success(f"✅ {tip}")
 
             st.download_button(
                 label="📥 Kunlik Ozish Ratsionini Yuklab Olish (HTML)",
-                data=build_printable_html(f"Shaxsiy Sog'lom Ozish Ratsioni ({wplan.get('kunlik_kaloriya_meyori')})", wl_html),
+                data=build_printable_html(f"Shaxsiy Sog'lom Ozish Ratsioni ({user_wplan.get('kunlik_kaloriya_meyori')})", wl_html),
                 file_name="soglom_ozish_ratsioni.html",
                 mime="text/html",
                 use_container_width=True
             )
 
     with st.container(border=True):
-        st.markdown("#### 📈 Vazn o'zgarishi kundaligi (Weight Tracker)")
+        st.markdown("#### 📈 Shaxsiy vazn o'zgarishi kundaligi (Weight Tracker)")
         wt_c1, wt_c2 = st.columns([1, 2], gap="medium")
         with wt_c1:
             new_wt = st.number_input("Bugungi vazningiz (kg):", min_value=35.0, max_value=250.0, value=cur_weight, step=0.2)
             if st.button("➕ Vaznni Saqlash", use_container_width=True):
-                add_weight_log(user_id, new_wt)
+                add_weight_log(username, new_wt)
                 st.success("Vazn ko'rsatkichi saqlandi!")
                 st.rerun()
         with wt_c2:
-            w_logs = get_weight_logs(user_id)
+            w_logs = get_weight_logs(username)
             if len(w_logs) >= 1:
                 df_w = pd.DataFrame(w_logs, columns=["Sana", "Vazn (kg)"])
                 fig_w = px.line(df_w, x="Sana", y="Vazn (kg)", markers=True, title="Vazn o'zgarish grafigi")
@@ -739,7 +799,7 @@ with tab5:
                 placeholder="Masalan: Mol go'shti 1 kg - 95000, Kartoshka 3 kg - 18000, Sut 2 litr - 24000, Shirinlik - 30000"
             )
 
-        if st.button("➕ Chekni Tahlil Qilish va Bazaga Saqlash", type="primary", use_container_width=True):
+        if st.button("➕ Chekni Tahlil Qilish va Oila Bazasiga Saqlash", type="primary", use_container_width=True):
             if receipt_img is None and not manual_exp.strip():
                 st.warning("Chek rasmini yuklang yoki xaridlar matnini kiriting!")
             else:
@@ -748,18 +808,18 @@ with tab5:
                         rec_data = analyze_receipt(image=receipt_img, manual_text=manual_exp)
                         items = rec_data.get("xaridlar", [])
                         if items:
-                            add_expense_items(user_id, items)
-                            st.success(f"✅ {len(items)} ta mahsulot xarajatlar bazasiga qo'shildi!")
+                            add_expense_items(family_code, items)
+                            st.success(f"✅ {len(items)} ta mahsulot oilaviy xarajatlar bazasiga qo'shildi!")
                         st.info(f"📊 **AI Tahlili:** {rec_data.get('moliyaviy_xulosa')}")
                         st.rerun()
                     except Exception as e:
                         st.error(f"Xatolik: {e}")
 
-    expenses = get_all_expenses(user_id)
+    expenses = get_all_expenses(family_code)
     if expenses:
         with st.container(border=True):
             df_exp = pd.DataFrame(expenses, columns=["ID", "Sana", "Mahsulot", "Toifa", "Summa"])
-            st.metric("💳 Umumiy qayd etilgan xarajat", f"{df_exp['Summa'].sum():,.0f} so'm")
+            st.metric("💳 Umumiy oilaviy xarajat", f"{df_exp['Summa'].sum():,.0f} so'm")
 
             g_col1, g_col2 = st.columns([1, 1], gap="medium")
             with g_col1:
@@ -769,7 +829,66 @@ with tab5:
                 st.dataframe(df_exp[["Sana", "Mahsulot", "Toifa", "Summa"]], use_container_width=True, hide_index=True)
 
             if st.button("🗑️ Xarajatlar tarixini tozalash"):
-                clear_expenses(user_id)
+                clear_expenses(family_code)
                 st.rerun()
     else:
         st.caption("Hozircha saqlangan cheklar yo'q. Yuqoridan chek yuklang yoki xarid yozib sinab ko'ring!")
+
+# ==================== 6-TAB: OILA A'ZOLARINI BOSHQARISH ====================
+with tab6:
+    fam_c1, fam_c2 = st.columns([1, 1.3], gap="medium")
+
+    with fam_c1:
+        with st.container(border=True):
+            st.markdown("#### ➕ Yangi oila a'zosini qo'shish")
+            st.caption("Qo'shilgan har bir a'zoning yoshi va parhezi AI menyu hamda retseptlarida avtomatik hisobga olinadi.")
+
+            with st.form("add_member_form", clear_on_submit=True):
+                m_name = st.text_input("A'zoning ismi", placeholder="Masalan: Shaxrizoda yoki Buvi")
+                mc_1, mc_2 = st.columns(2)
+                with mc_1:
+                    m_age = st.number_input("Yoshi", min_value=1, max_value=110, value=10)
+                with mc_2:
+                    m_cat = st.selectbox("Toifasi", ["Katta", "Bola (12 yoshgacha)", "Keksa"])
+                m_diet = st.text_input("Shaxsiy parhez / allergiya (ixtiyoriy)", placeholder="Masalan: shakar mumkin emas, sut ichmaydi...")
+
+                if st.form_submit_button("✅ Oilaga Qo'shish", type="primary", use_container_width=True):
+                    if not m_name.strip():
+                        st.warning("Iltimos, oila a'zosining ismini kiriting!")
+                    else:
+                        add_family_member(family_code, m_name, m_age, m_cat, m_diet)
+                        st.success(f"{m_name} oila ro'yxatiga qo'shildi!")
+                        st.rerun()
+
+        with st.container(border=True):
+            st.markdown("#### 🔗 Yaqinlarni saytga taklif qilish")
+            st.write(f"Oila a'zolaringiz saytda ro'yxatdan o'tayotganda **`{family_code}`** kodini kiritsalar, ular ham sizning umumiy muzlatkich va menyuingizga ulanadilar!")
+            invite_msg = urllib.parse.quote(
+                f"Salom! SmartChef & Budget AI ilovasidagi oilaviy oshxonamizga qo'shiling.\n"
+                f"Ro'yxatdan o'tishda ushbu Oila kodini kiriting: {family_code}"
+            )
+            st.link_button("📲 Taklif kodini Telegram'dan yuborish", f"https://t.me/share/url?url=SmartChef&text={invite_msg}", use_container_width=True)
+
+    with fam_c2:
+        with st.container(border=True):
+            st.markdown(f"#### 👨‍👩‍👧‍👦 Oila a'zolari ro'yxati ({len(members_rows)} kishi)")
+            if members_rows:
+                for mem_id, name, age, cat, diet in members_rows:
+                    row_c1, row_c2 = st.columns([4, 1])
+                    with row_c1:
+                        diet_badge = f" — 🩺 *{diet}*" if diet else ""
+                        st.markdown(f"**{name}** ({age} yosh, {cat}){diet_badge}")
+                    with row_c2:
+                        if len(members_rows) > 1:
+                            if st.button("🗑️", key=f"del_mem_{mem_id}", help="O'chirish"):
+                                delete_family_member(mem_id)
+                                st.rerun()
+            else:
+                st.info("Hozircha oila a'zolari kiritilmagan.")
+
+        with st.container(border=True):
+            st.markdown("#### 📱 Ushbu oilaga ulangan akkauntlar")
+            accounts = get_family_accounts(family_code)
+            if accounts:
+                acc_df = pd.DataFrame(accounts, columns=["Ism", "Login", "Maqomi"])
+                st.dataframe(acc_df, use_container_width=True, hide_index=True)
