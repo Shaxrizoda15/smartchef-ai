@@ -127,29 +127,37 @@ def register_user(username: str, full_name: str, password: str, join_family_code
 
 def login_user(username: str, password: str) -> tuple[bool, str, dict | None]:
     init_db()
-    username = username.strip().lower()
+    clean_input = username.strip()
+    lower_input = clean_input.lower()
     conn = _get_conn()
     c = conn.cursor()
+    # Ham login (username), ham ism (full_name) bo'yicha qidirish
     c.execute(
-        "SELECT username, full_name, password_hash, family_code, role FROM users WHERE username = ?",
-        (username,)
+        """
+        SELECT username, full_name, password_hash, family_code, role
+        FROM users
+        WHERE LOWER(username) = ? OR LOWER(full_name) = ?
+        """,
+        (lower_input, lower_input)
     )
-    row = c.fetchone()
+    rows = c.fetchall()
     conn.close()
 
-    if not row:
-        return False, "Bunday foydalanuvchi topilmadi. Avval ro'yxatdan o'ting!", None
-    if row[2] != _hash_password(password):
-        return False, "Parol noto'g'ri kiritildi!", None
+    if not rows:
+        return False, "Bunday login yoki ism topilmadi. Avval ro'yxatdan o'ting!", None
 
-    user_info = {
-        "username": row[0],
-        "full_name": row[1],
-        "family_code": row[3],
-        "role": row[4]
-    }
-    return True, "Xush kelibsiz!", user_info
+    pass_hash = _hash_password(password)
+    for row in rows:
+        if row[2] == pass_hash:
+            user_info = {
+                "username": row[0],
+                "full_name": row[1],
+                "family_code": row[3],
+                "role": row[4]
+            }
+            return True, f"Xush kelibsiz, {row[1]}!", user_info
 
+    return False, "Parol noto'g'ri kiritildi! Qaytadan tekshirib ko'ring.", None
 def add_family_member(family_code: str, member_name: str, age: int, category: str, diet_note: str = ""):
     init_db()
     conn = _get_conn()
