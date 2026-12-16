@@ -40,11 +40,9 @@ st.set_page_config(
 
 init_db()
 
-# API kalitni ham .env dan, ham Streamlit Cloud Secrets dan o'qish
 if not os.getenv("GEMINI_API_KEY") and "GEMINI_API_KEY" in st.secrets:
     os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 
-# ==================== ZAMONAVIY PREMIUM DIZAYN (CUSTOM CSS) ====================
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -277,7 +275,6 @@ current_user = st.session_state["auth_user"]
 family_code = current_user["family_code"]
 username = current_user["username"]
 
-# Oila a'zolarini bazadan o'qish
 members_rows = get_family_members(family_code)
 total_people = max(len(members_rows), 1)
 
@@ -320,7 +317,6 @@ with st.sidebar:
     render_kitchen_timer()
     st.caption("♿ Inklyuziv rejim: Matnli yo'riqnoma, subtitrli video va o'zbekcha audio gid.")
 
-# Tanlangan family_code bo'yicha ma'lumotlarni bazadan yuklash
 if st.session_state.get("active_family") != family_code:
     st.session_state["active_family"] = family_code
     for state_key in ["fridge_result", "custom_recipe", "budget_plan", "weight_loss_plan"]:
@@ -346,11 +342,10 @@ kpi4.metric("🧾 Oila xarajati", f"{total_spent:,.0f} so'm")
 
 st.write("")
 
-# 6 ta tartibli bo'lim (Oila boshqaruvi qo'shilgan holda)
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "❄️ Muzlatkich",
     "👨‍🍳 Retseptlar",
-    "📅 Menyu & Bozorlik",
+    "📅 Haftalik Menyu",
     "🏃 Ozish Ratsioni",
     "🧾 Chek & Statistika",
     "👨‍👩‍👧‍👦 Oila Boshqaruvi"
@@ -574,19 +569,19 @@ with tab2:
                             generate_recipe_video(crec.get("taom_nomi"), c_steps, c_mp4)
                             st.video(c_mp4)
 
-# ==================== 3-TAB: TABAQALASHGAN MENYU & BOZORLIK ====================
+# ==================== 3-TAB: 3 REJIMLI HAFTALIK MENYU & BOZORLIK ====================
 with tab3:
     with st.container(border=True):
-        st.markdown(f"#### 📅 Oilangiz ({total_people} kishi) uchun haftalik taomnoma")
+        st.markdown(f"#### 📅 Oilangiz ({total_people} kishi) uchun 7 kunlik aqlli taomnoma")
 
-        t_col1, t_col2 = st.columns([2, 1])
+        t_col1, t_col2 = st.columns([2.2, 1])
         with t_col1:
             tier_choice = st.radio(
-                "Ovqatlanish darajasini (tabaqasini) tanlang:",
+                "Ovqatlanish rejimini tanlang:",
                 [
-                    "🌱 Minimal (Tejamkor)",
-                    "⚖️ O'rta (Klassik)",
-                    "👑 Shohona (Premium)"
+                    "🌱 Tejamkor (Hamyonbop)",
+                    "⚖️ Muvozanatli (Klassik)",
+                    "👑 Premium (Boyitilgan)"
                 ],
                 index=1,
                 horizontal=True
@@ -594,14 +589,21 @@ with tab3:
         with t_col2:
             health_focus = st.checkbox("🥗 Sog'lom ovqatlanish qoidalariga qat'iy rioya qilish", value=True)
 
+        mode_descriptions = {
+            "🌱 Tejamkor (Hamyonbop)": "💡 **Tejamkor rejim:** Byudjetning ~30% qismini tejaydi. Tovuq go'shti, dukkaklilar (mosh, no'xat), tuxum, grechka va mavsumiy sabzavotlardan to'yimli milliy taomlar tuzadi.",
+            "⚖️ Muvozanatli (Klassik)": "💡 **Muvozanatli rejim:** Belgilangan haftalik byudjet doirasida mol va tovuq go'shti, sut mahsulotlari, sabzavot va mevalar muvozanatida klassik oilaviy menyu tuzadi.",
+            "👑 Premium (Boyitilgan)": "💡 **Premium rejim:** Lahm mol go'shti, baliq, pishloq, yong'oq, zaytun yog'i va xilma-xil mevalar qo'shilgan kengaytirilgan delikates taomnoma tuzadi."
+        }
+        st.caption(mode_descriptions[tier_choice])
+
         min_recommended = {
-            "🌱 Minimal (Tejamkor)": 75000 * total_people,
-            "⚖️ O'rta (Klassik)": 140000 * total_people,
-            "👑 Shohona (Premium)": 280000 * total_people
+            "🌱 Tejamkor (Hamyonbop)": 70000 * total_people,
+            "⚖️ Muvozanatli (Klassik)": 135000 * total_people,
+            "👑 Premium (Boyitilgan)": 260000 * total_people
         }
         rec_sum = min_recommended[tier_choice]
         if weekly_budget < rec_sum:
-            st.warning(f"⚠️ **Eslatma:** {total_people} kishilik oila uchun **{tier_choice}** darajasida kamida **{rec_sum:,} so'm** haftalik byudjet tavsiya etiladi.")
+            st.warning(f"⚠️ **Eslatma:** {total_people} kishilik oila uchun **{tier_choice}** rejimida kamida **{rec_sum:,} so'm** haftalik byudjet tavsiya etiladi (hozirgi byudjet: {weekly_budget:,} so'm).")
 
         pantry_list = []
         if st.session_state.get("fridge_result"):
@@ -609,8 +611,8 @@ with tab3:
         if pantry_list:
             st.caption(f"🔗 **Muzlatkich bilan bog'langan:** Uyda bor mahsulotlar ({', '.join(pantry_list)}) bozorlik ro'yxatidan avtomatik ayiriladi.")
 
-        if st.button("✨ Haftalik Menyu va Bozorlik Ro'yxatini Tuzish", type="primary", use_container_width=True):
-            with st.spinner(f"{tier_choice} darajasida 7 kunlik sog'lom taomnoma tuzilmoqda..."):
+        if st.button(f"✨ {tier_choice} Bo'yicha 7 Kunlik Menyu Tuzish", type="primary", use_container_width=True):
+            with st.spinner(f"{tier_choice} rejimida real bozor narxlari hisoblanmoqda..."):
                 try:
                     bplan_data = generate_weekly_budget_plan(
                         family_profile=family_profile,
@@ -700,8 +702,8 @@ with tab4:
             )
         with w_col6:
             wl_budget_tier = st.selectbox(
-                "Mahsulotlar byudjeti darajasi",
-                ["🌱 Minimal (Hamyonbop mahsulotlar)", "⚖️ O'rta (Muvozanatli)", "👑 Shohona (Premium)"]
+                "Mahsulotlar byudjeti rejimi",
+                ["🌱 Tejamkor (Hamyonbop mahsulotlar)", "⚖️ Muvozanatli (Klassik)", "👑 Premium (Boyitilgan)"]
             )
 
         if st.button("🥗 Shaxsiy Ozish Ratsionini Tuzish", type="primary", use_container_width=True):
@@ -722,7 +724,6 @@ with tab4:
                 except Exception as e:
                     st.error(f"Xatolik: {e}")
 
-    # Har bir foydalanuvchi o'z shaxsiy ozish rejasini ko'radi
     user_wplan = st.session_state.get("weight_loss_plan") or load_state(username, "weight_loss_plan")
     if user_wplan:
         st.write("")

@@ -151,7 +151,7 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
 def generate_weekly_budget_plan(
     family_profile: str,
     weekly_budget: int,
-    tier: str = "O'rta (Klassik)",
+    tier: str = "⚖️ Muvozanatli (Klassik)",
     health_focus: bool = True,
     pantry_items: str = "",
     diet_notes: str = ""
@@ -168,31 +168,56 @@ def generate_weekly_budget_plan(
         if pantry_items else "Muzlatkich bo'sh deb hisobla."
     )
 
+    # Har bir rejim uchun qat'iy mahsulot va narx mantiqi
+    if "Tejamkor" in tier:
+        tier_strict_rules = f"""
+TANLANGAN REJIM: TEJAMKOR REJIM (Hamyonbop va foydali).
+- MAQSADLI XARAJAT: Haftalik byudjetdan ({weekly_budget:,} so'm) kamida 25-35% TEJAB QOLISH SHART (ya'ni umumiy xarajat taxminan {int(weekly_budget * 0.68):,} so'm atrofida chiqsin).
+- MAHSULOT TARKIBI: Qimmat mol go'shti o'rniga asosan tovuq go'shti (40 000 so'm/kg), tuxum, mosh, loviya, no'xat, grechka, guruch, kartoshka, sabzi, karam va mavsumiy arzon sabzavotlar ishlatilsin.
+- TAOMLAR USLUBI: Moshkichiri, mastava, no'xat sho'rva, grechka palov, sabzavotli dimlama, kartoshkali taomlar, suli bo'tqasi (gerkules).
+"""
+    elif "Premium" in tier:
+        tier_strict_rules = f"""
+TANLANGAN REJIM: PREMIUM REJIM (Boyitilgan va xilma-xil delikates ratsion).
+- MAQSADLI XARAJAT: Yuqori sifatli mahsulotlar hisobiga umumiy xarajat {int(weekly_budget * 1.15):,} - {int(weekly_budget * 1.35):,} so'm atrofida bo'lishi mumkin (agar kiritilgan byudjet yetmasa, real bozor narxini aniq ko'rsat va tejalgan summani '0 so'm (Premium kengaytirilgan byudjet)' deb yoz).
+- MAHSULOT TARKIBI: Lahm mol go'shti (110 000 so'm/kg), qo'y go'shti, baliq filesi/losos, kurka go'shti, tabiiy pishloq, zaytun yog'i, yong'oq-bodom, quritilgan mevalar, avokado, brokkoli, qo'ziqorin va xilma-xil mevalar kiritilsin.
+- TAOMLAR USLUBI: Buxorocha palov (lahm go'shtli), pechda pishirilgan baliq sabzavotlar bilan, mol go'shtli steyk/do'lma, pishloqli va yong'oqli salatlar, tvorogli pishiriqlar.
+"""
+    else:
+        tier_strict_rules = f"""
+TANLANGAN REJIM: MUVOZANATLI KLASSIK REJIM (O'rtacha oilaviy standart).
+- MAQSADLI XARAJAT: Haftalik byudjet ({weekly_budget:,} so'm) doirasida — taxminan {int(weekly_budget * 0.88):,} - {int(weekly_budget * 0.96):,} so'm atrofida bo'lsin, 5-12% tejalgan mablag' qolsin.
+- MAHSULOT TARKIBI: Mol go'shti (me'yorida, haftasiga 1.5-2 kg) va tovuq go'shti uyg'unligi, guruch, makaron, tuxum, tvorog, qatiq, standart sabzavotlar va mavsumiy mevalar.
+- TAOMLAR USLUBI: Qaynatma sho'rva, tovuqli say/dimlama, klassik palov, teftel sho'rva, chuchvara, tuxum va tvorogli nonushtalar.
+"""
+
     prompt = f"""
 Sen professional diyetolog, oila byudjeti mutaxassisi va o'zbek oshxonasi bosh oshpazisan.
-O'zbekistonning 2026-yilgi REAL bozor narxlarini mo'ljal qilib ol:
-- Mol go'shti: ~95 000 - 110 000 so'm/kg; Tovuq go'shti: ~38 000 - 45 000 so'm/kg
-- Guruch: ~18 000 - 25 000 so'm/kg; Mosh/Grechka/Makaron: ~12 000 - 16 000 so'm/kg
-- Kartoshka: ~6 000 - 8 000 so'm/kg; Piyoz: ~4 000 - 5 000 so'm/kg; Sabzi: ~5 000 - 7 000 so'm/kg
-- Tuxum (10 dona): ~15 000 - 18 000 so'm; Sut (1 litr): ~11 000 - 13 000 so'm; O'simlik yog'i (1 litr): ~18 000 - 22 000 so'm
+O'zbekistonning 2026-yilgi REAL bozor narxlari asosida 7 kunlik menyu va bozorlik ro'yxatini tuz:
+- Lahm mol go'shti: 110 000 so'm/kg | Suyakli mol go'shti: 95 000 so'm/kg
+- Tovuq filesi: 48 000 so'm/kg | Butun tovuq: 38 000 so'm/kg | Baliq: 65 000 - 140 000 so'm/kg
+- Guruch: 22 000 so'm/kg | Mosh/Grechka: 15 000 so'm/kg | Kartoshka/Sabzi/Piyoz: 5 000 - 7 000 so'm/kg
+- Tuxum (10 dona): 16 000 so'm | Sut (1 l): 12 000 so'm | Pishloq: 95 000 so'm/kg | Yong'oq: 70 000 so'm/kg
 
-O'zbekiston sharoitidagi oddiy va milliy taomlar (mastava, moshkichiri, dimlama, qaynatma sho'rva, grechka palov, qovoq/kartoshka somsa, shirguruch, tuxumli nonushta) asosida 7 kunlik menyu va bozorlik ro'yxatini tuz (avokado, losos kabi qimmat xorijiy mahsulotlarni faqat Shohona darajada ishlat):
+{tier_strict_rules}
+
+Boshqa parametrlar:
 - Oila tarkibi: {family_profile}
-- Tanlangan ovqatlanish darajasi (tabaqasi): {tier}
-- Mo'ljallangan haftalik byudjet: {weekly_budget:,} so'm
 - {health_rule}
 - {pantry_rule}
 - Maxsus parhez / cheklov: {diet_notes if diet_notes else "Yo'q"}
 
+DIQQAT: Bozorlik ro'yxatidagi barcha mahsulotlar narxini qo'shganda chiqadigan yig'indi "taxminiy_umumiy_xarajat" qiymatiga ANIQ MOS TUSHSIN!
+
 Javobni FAQAT quyidagi JSON formatda qaytar:
 {{
   "tanlangan_daraja": "{tier}",
-  "taxminiy_umumiy_xarajat": "masalan: 485 000 so'm",
-  "tejalgan_summa": "masalan: 45 000 so'm",
+  "taxminiy_umumiy_xarajat": "masalan: 340 000 so'm",
+  "tejalgan_summa": "masalan: 160 000 so'm",
   "soglomlik_indeksi": "masalan: 9/10 — Oqsil va sabzavotlarga boy muvozanatli ratsion",
   "uydan_ishlatiladiganlar": ["Muzlatkichda bor bo'lgani uchun sotib olinmaydigan mahsulotlar"],
   "bozorlik_royxati": [
-    {{"mahsulot": "Sotib olish kerak bo'lgan mahsulot nomi", "miqdori": "masalan: 3 kg", "taxminiy_narxi": "masalan: 45 000 so'm", "toifa": "Go'sht / Sabzavot / Don / Sut mahsulotlari"}}
+    {{"mahsulot": "Sotib olish kerak bo'lgan mahsulot nomi", "miqdori": "masalan: 2 kg", "taxminiy_narxi": "masalan: 80 000 so'm", "toifa": "Go'sht / Sabzavot / Don / Sut mahsulotlari"}}
   ],
   "haftalik_menyu": [
     {{
@@ -202,10 +227,10 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
       "kechki_ovqat": "Taom nomi"
     }}
   ],
-  "tejamkorlik_va_salomatlik_maslahati": "Ham byudjetni saqlash, ham sog'lom ovqatlanish uchun 2 ta amaliy maslahat"
+  "tejamkorlik_va_salomatlik_maslahati": "Tanlangan {tier} rejimi bo'yicha 2 ta amaliy maslahat"
 }}
 """
-    return _call_gemini_json([prompt], temperature=0.25)
+    return _call_gemini_json([prompt], temperature=0.35)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def generate_weight_loss_plan(
