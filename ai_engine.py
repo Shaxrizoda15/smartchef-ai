@@ -25,16 +25,24 @@ def _clean_and_parse_json(raw_text: str) -> dict:
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.MULTILINE).strip()
     return json.loads(cleaned)
 
-def _call_gemini_json(contents: list, temperature: float = 0.25) -> dict:
+def _call_gemini_json(contents: list, temperature: float = 0.25, high_vision: bool = False) -> dict:
     client = get_client()
-    # Eng barqaror va tezkor modellar ketma-ketligi
-    models_to_try = [
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.0-flash"
-    ]
-    last_error = None
+    # Rasm o'qish (Vision/OCR) uchun eng kuchli modellar, matnli generatsiya uchun tezkor modellar
+    if high_vision:
+        models_to_try = [
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-3.5-flash-lite",
+            "gemini-2.0-flash"
+        ]
+    else:
+        models_to_try = [
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash"
+        ]
 
+    last_error = None
     for _ in range(2):
         for model_name in models_to_try:
             try:
@@ -65,19 +73,24 @@ def analyze_fridge(
     processed_image = None
     if image is not None:
         processed_image = image.convert("RGB")
-        processed_image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+        # Yorliq va mayda yozuvlarni aniq o'qish uchun yuqori aniqlik (2000px)
+        processed_image.thumbnail((2000, 2000), Image.Resampling.LANCZOS)
 
     prompt = f"""
-Sen halol, o'ta aniqlik bilan ishlaydigan oziq-ovqat texnologi va o'zbek oshxonasi bosh oshpazisan.
-Foydalanuvchi yuborgan muzlatkich rasmi va/yoki matnli ro'yxatni FAQAT HAQIQIY VIZUAL FAKTLAR asosida tahlil qil.
+Sen halol, o'ta sinchkov oziq-ovqat texnologi va o'zbek oshxonasi bosh oshpazisan.
+Foydalanuvchi yuborgan muzlatkich rasmi va/yoki matnli ro'yxatni MAKSIMAL ANIQLIKDA tahlil qil.
 
-QAT'IY HALOLLIK VA MOSLASHUV QOIDALARI:
-1. Rasmda YO'Q narsani yoki TO'G'RI turgan narsani xato deb yozish QAT'IY TAQIQLANADI!
-   - Agar qozon yoki konteynerning qopqog'i (hatto shaffof shisha qopqoq bo'lsa ham) ustida turgan bo'lsa, "qopqog'ini yoping" deb YOZMA!
-   - Faqat haqiqatan ochiq qolgan idish, paketda terlab turgan sabzavot, muzlatkichda turmasligi kerak bo'lgan mahsulot (pomidor, banan, kartoshka, non) kabi REAL kamchiliklarni ko'rsat.
-2. Oila tarkibini ({family_profile}) hisobga ol: agar bolalar yoki keksalar bo'lsa, o'ta achchiq va og'ir hazm bo'ladigan ovqatlar o'rniga ularga ham mos, yumshoq va foydali o'zbekona taomlar taklif qil.
-3. Agar rasm umuman yuklanmagan bo'lsa, "saqlash_xatolari" bo'sh ro'yxat `[]` bo'lsin.
-4. Kamida 3 ta bir-biridan farqli (masalan: tez tayyorlanadigan nonushta, quyuq milliy taom va suyuq sho'rva/parhez taom) tavsiya ber.
+QAT'IY DETALIZATSIYA VA OCR (YORLIQ O'QISH) QOIDALARI:
+1. UMUMIY SO'ZLARNI ISHLATISH TAQIQLANADI!
+   - "Ichimliklar", "gazli suv", "sharbat" deb yozma — shisha va qutilardagi yozuvni o'qib, ANIQ NOMINI yoz (masalan: "Coca-Cola 1.5L", "Fanta", "Chortoq mineral suvi", "Dena olcha sharbati", "Kefir 2.5%").
+   - "Ko'katlar", "sabzavotlar", "mevalar" deb umumlashtirma — har birini alohida ajratib yoz (masalan: "Shivit (ukrop)", "Kashnich", "Ko'k piyoz", "Qizil pomidor", "Bodring", "Bolgar qalampiri", "Limon").
+   - Muzlatkich eshigidagi va burchaklardagi kichik bankalar, souslar (mayonez, ketchup, adjika), tuxumlar soni, tvorog/smetana yorliqlarini ham birma-bir sanab chiq.
+2. HALOLLIK QOIDASI:
+   - Rasmda YO'Q narsani yoki TO'G'RI turgan narsani xato deb yozma! Qopqog'i yopiq qozon/konteynerga "qopqog'ini yoping" deb yozma.
+   - Faqat haqiqatan ochiq qolgan idish, paketda terlab turgan sabzavot yoki muzlatkichda turmasligi kerak bo'lgan mahsulot (pomidor, banan, kartoshka, non) kabi REAL kamchiliklarni ko'rsat.
+3. Oila tarkibini ({family_profile}) hisobga ol: bolalar va keksalarga ham mos, yumshoq va foydali o'zbekona taomlar taklif qil.
+4. Agar rasm umuman yuklanmagan bo'lsa, "saqlash_xatolari" bo'sh ro'yxat `[]` bo'lsin.
+5. Kamida 3 ta bir-biridan farqli (masalan: tez tayyorlanadigan nonushta, quyuq milliy taom va suyuq sho'rva/parhez taom) tavsiya ber.
 
 Qo'shimcha ma'lumotlar:
 - Matnli mahsulotlar: {text_items if text_items else "Kiritilmagan"}
@@ -87,7 +100,7 @@ Qo'shimcha ma'lumotlar:
 Javobni FAQAT quyidagi aniq JSON strukturasida qaytar:
 {{
   "topilgan_mahsulotlar": [
-    {{"nomi": "Mahsulot nomi", "holati": "Yangi / Tez eskiradigan / Muddati yaqin", "taxminiy_miqdor": "masalan: 3 dona yoki 500 g"}}
+    {{"nomi": "Aniq mahsulot yoki brend nomi (masalan: Coca-Cola 1.5L, Shivit, Tovuq tuxumi)", "holati": "Yangi / Tez eskiradigan / Muddati yaqin", "taxminiy_miqdor": "masalan: 1 shisha, 1 bog' yoki 6 dona"}}
   ],
   "saqlash_xatolari": [
     {{
@@ -118,7 +131,7 @@ Javobni FAQAT quyidagi aniq JSON strukturasida qaytar:
     contents = [prompt]
     if processed_image is not None:
         contents.append(processed_image)
-    return _call_gemini_json(contents, temperature=0.1)
+    return _call_gemini_json(contents, temperature=0.1, high_vision=(processed_image is not None))
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def generate_custom_recipe(dish_name: str, family_profile: str, available_items: str = "", diet_notes: str = "") -> dict:
@@ -145,7 +158,7 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
   "oshpaz_siri": "Taom yanada mazali va bolalar/keksalar uchun ham yengil chiqishi uchun 1 ta foydali maslahat"
 }}
 """
-    return _call_gemini_json([prompt], temperature=0.25)
+    return _call_gemini_json([prompt], temperature=0.25, high_vision=False)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def generate_weekly_budget_plan(
@@ -168,7 +181,6 @@ def generate_weekly_budget_plan(
         if pantry_items else "Muzlatkich bo'sh deb hisobla."
     )
 
-    # Har bir rejim uchun qat'iy mahsulot va narx mantiqi
     if "Tejamkor" in tier:
         tier_strict_rules = f"""
 TANLANGAN REJIM: TEJAMKOR REJIM (Hamyonbop va foydali).
@@ -230,7 +242,7 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
   "tejamkorlik_va_salomatlik_maslahati": "Tanlangan {tier} rejimi bo'yicha 2 ta amaliy maslahat"
 }}
 """
-    return _call_gemini_json([prompt], temperature=0.35)
+    return _call_gemini_json([prompt], temperature=0.35, high_vision=False)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def generate_weight_loss_plan(
@@ -239,7 +251,7 @@ def generate_weight_loss_plan(
     height_cm: int,
     gender: str,
     activity_level: str,
-    budget_tier: str = "O'rta (Muvozanatli)",
+    budget_tier: str = "⚖️ Muvozanatli (Klassik)",
     diet_notes: str = ""
 ) -> dict:
     prompt = f"""
@@ -252,7 +264,7 @@ Foydalanuvchi ma'lumotlari:
 - Maqsad vazni: {target_weight} kg
 - Bo'yi: {height_cm} sm
 - Kunlik harakat darajasi: {activity_level}
-- Moliyaviy imkoniyat darajasi: {budget_tier}
+- Moliyaviy imkoniyat rejimi: {budget_tier}
 - Cheklovlar / kasalliklar: {diet_notes if diet_notes else "Yo'q"}
 
 Javobni FAQAT quyidagi JSON formatda qaytar:
@@ -302,18 +314,18 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
   ]
 }}
 """
-    return _call_gemini_json([prompt], temperature=0.25)
+    return _call_gemini_json([prompt], temperature=0.25, high_vision=False)
 
 def analyze_receipt(image: Image.Image = None, manual_text: str = "") -> dict:
     processed_image = None
     if image is not None:
         processed_image = image.convert("RGB")
-        processed_image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+        processed_image.thumbnail((2000, 2000), Image.Resampling.LANCZOS)
 
     prompt = f"""
 Sen moliyaviy tahlilchi va OCR (chek o'quvchi) mutaxassisisiz.
 Yuklangan do'kon/bozor cheki rasmi va/yoki yozilgan xaridlar matnidan barcha xarid qilingan mahsulotlarni ajratib ol.
-Summa faqat butun son (so'mda, masalan: 25000) ko'rinishida bo'lsin.
+Har bir mahsulot nomini chekda yozilganidek aniq o'qi va summani faqat butun son (so'mda, masalan: 25000) ko'rinishida yoz.
 
 Qo'shimcha matnli xaridlar: {manual_text if manual_text else "Kiritilmagan"}
 
@@ -332,4 +344,4 @@ Javobni FAQAT quyidagi JSON formatda qaytar:
     contents = [prompt]
     if processed_image is not None:
         contents.append(processed_image)
-    return _call_gemini_json(contents, temperature=0.1)
+    return _call_gemini_json(contents, temperature=0.1, high_vision=(processed_image is not None))
